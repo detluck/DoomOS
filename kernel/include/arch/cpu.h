@@ -17,6 +17,11 @@ static inline void cpu_disable_interrupts(void)
     __asm__ volatile("cli" : : : "memory");
 }
 
+static inline void cpu_enable_interrupts(void)
+{
+    __asm__ volatile("sti" : : : "memory");
+}
+
 static inline __noreturn void cpu_halt_forever(void)
 {
     for (;;) {

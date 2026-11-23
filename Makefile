@@ -59,7 +59,7 @@ KERNEL_TEST_SRC = tests/test_pmm.c tests/test_heap.c
 KERNEL_TEST_OBJ = $(patsubst tests/%.c, $(BUILD_DIR)/tests/%.o, $(KERNEL_TEST_SRC))
 
 # Host unit tests
-HOST_TESTS = string list vsnprintf irq
+HOST_TESTS = string list vsnprintf irq keyboard
 HOST_TEST_BIN = $(addprefix $(BUILD_DIR)/host_test_, $(HOST_TESTS))
 
 ifeq ($(RUN_TESTS),1)
@@ -149,6 +149,11 @@ $(BUILD_DIR)/host_test_irq: tests/test_irq.c kernel/arch/irq.c kernel/arch/pic.c
                           kernel/include/lib/assert.h kernel/include/lib/log.h
 	@mkdir -p $(dir $@)
 	$(HOST_CC) -Itests/support/irq $(HOST_TEST_CFLAGS) $(filter %.c,$^) -o $@
+
+# Keyboard tests: real driver with stubbed IRQ/PIC/port I/O
+$(BUILD_DIR)/host_test_keyboard: tests/test_keyboard.c kernel/drivers/keyboard.c
+	@mkdir -p $(dir $@)
+	$(HOST_CC) -Itests/support/irq $(HOST_TEST_CFLAGS) $^ -o $@
 
 # Compile kernel integration tests
 $(BUILD_DIR)/tests/%.o: tests/%.c

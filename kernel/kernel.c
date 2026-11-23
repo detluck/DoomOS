@@ -11,6 +11,9 @@
 #include "mm/heap.h"
 #include "lib/assert.h"
 #include "lib/kprintf.h"
+#include "keyboard.h"
+#include "uapi/input-event-codes.h"
+#include "arch/cpu.h"
 
 #ifdef ARCH_SELFTEST
 #include "arch/selftest.h"
@@ -18,24 +21,6 @@
 
 extern void run_heap_tests(void);
 extern void run_pmm_tests(void);
-
-#ifndef ARCH_SELFTEST
-static u8 ps2_read(void)
-{
-    while (!(inb(0x64) & 0x01))
-        ;
-    return inb(0x60);
-}
-
-static void print_scancode_set(void)
-{
-    outb(0x60, 0xF0);
-    ps2_read(); // ACK
-    outb(0x60, 0x00);
-    ps2_read(); // ACK
-    kprintf("scancode set reply: 0x%x\n", ps2_read());
-}
-#endif
 
 void kernel_main(u64 magic, u64 mb2_info_adr)
 {
@@ -88,13 +73,29 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
     kprintf("\nkprintf: %s %c %d %u %x %%\n", "hello", 'A', -42, 42u, 0xbeefu);
     kprintf("kprintf: free frames %lu / %lu\n", pmm_get_free_frames(), pmm_get_total_frames());
     kprintf("kprintf: kernel_main at %p\n", (void *) kernel_main);
-    print_scancode_set(); // returned 0x41 - set 2
 
-    /* QEMU CI smoke test: signal a successful boot via isa-debug-exit.
-       QEMU exits with (0x10 << 1) | 1 = 33. Without the device this is a no-op. */
+    keyboard_init();
+    cpu_enable_interrupts();
+    kprintf("\nKeyboard ready, type (Esc to continue):\n");
+
+    for (bool done = false; !done;) {
+        key_event_t ev;
+        while (keyboard_poll(&ev)) {
+            if (ev.pressed && ev.key == KEY_ESC) {
+                done = true;
+                break;
+            } else if (ev.pressed && ev.ascii == '\b') {
+                vga_backspace();
+            } else if (ev.pressed && ev.ascii) {
+                vga_putchar(ev.ascii);
+            }
+        }
+        if (!done) {
+            __asm__ volatile("hlt");
+        }
+    }
 
     vga_set_color(VGA_COLOR_BLUE, VGA_COLOR_GREEN);
-
     vga_write("\nShutting down soons...\n");
 
     // temporary wait
