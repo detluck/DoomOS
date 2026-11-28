@@ -1,8 +1,7 @@
 #ifndef VGA_H
 #define VGA_H
 
-#include <stddef.h>
-#include <stdint.h>
+#include "types.h"
 
 #define VGA_WIDTH 80
 #define VGA_HEIGHT 25
