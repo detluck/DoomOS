@@ -2,7 +2,7 @@
 #include "arch/cpu.h"
 #include "lib/assert.h"
 #include "tss.h"
-#include "vga.h"
+#include "drivers/vga.h"
 
 #define PAGE_FAULT_PRESENT (1ULL << 0)
 #define PAGE_FAULT_WRITE (1ULL << 1)

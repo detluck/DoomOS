@@ -1,7 +1,7 @@
 #include <stdarg.h>
 
 #include "lib/kprintf.h"
-#include "vga.h"
+#include "drivers/vga.h"
 
 void kprintf(const char *fmt, ...)
 {

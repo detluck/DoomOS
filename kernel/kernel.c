@@ -1,5 +1,6 @@
 #include "mm/vmm.h"
-#include "vga.h"
+#include "drivers/vga.h"
+#include "drivers/pci.h"
 #include "gdt.h"
 #include "tss.h"
 #include "idt.h"
@@ -64,6 +65,7 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
     arch_selftest_run();
 #else
     kmalloc_init();
+    pci_scan();
 
 // internal tests
 #ifdef RUN_TESTS
@@ -83,36 +85,7 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
         __asm__ volatile("hlt");
 #endif
 
-    // kprintf examples
-    vga_set_color(VGA_COLOR_WHITE, VGA_COLOR_BLACK);
-    kprintf("\nkprintf: %s %c %d %u %x %%\n", "hello", 'A', -42, 42u, 0xbeefu);
-    kprintf("kprintf: free frames %lu / %lu\n", pmm_get_free_frames(), pmm_get_total_frames());
-    kprintf("kprintf: kernel_main at %p\n", (void *) kernel_main);
     print_scancode_set(); // returned 0x41 - set 2
-
-    /* QEMU CI smoke test: signal a successful boot via isa-debug-exit.
-       QEMU exits with (0x10 << 1) | 1 = 33. Without the device this is a no-op. */
-
-    vga_set_color(VGA_COLOR_BLUE, VGA_COLOR_GREEN);
-
-    vga_write("\nShutting down soons...\n");
-
-    // temporary wait
-    for (volatile uint64_t i = 0; i < 2000000000ULL; i++)
-        ;
-
-    vga_clear();
-
-    vga_set_color(VGA_COLOR_BLUE, VGA_COLOR_DARK_GRAY);
-    vga_write("Powering off.\n");
-    vga_set_color(VGA_COLOR_CYAN, VGA_COLOR_MAGENTA);
-    vga_write("bye");
-
-    for (volatile uint64_t i = 0; i < 2000000000ULL; i++)
-        ;
-
-    /* QEMU ACPI shutdown: write 0x2000 to port 0x604 (pm1a_cnt) */
-    outw(0x604, 0x2000);
 
     while (1) {
         __asm__ volatile("hlt");

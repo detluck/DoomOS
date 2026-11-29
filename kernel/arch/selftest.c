@@ -5,7 +5,7 @@
 #include "idt.h"
 #include "lib/assert.h"
 #include "mm/vmm.h"
-#include "vga.h"
+#include "drivers/vga.h"
 
 #ifdef ARCH_SELFTEST
 
