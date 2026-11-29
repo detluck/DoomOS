@@ -1,6 +1,8 @@
 #include "arch/selftest.h"
 #include "arch/boot.h"
 #include "arch/cpu.h"
+#include "arch/irq.h"
+#include "arch/timer.h"
 #include "arch/pic.h"
 #include "idt.h"
 #include "lib/assert.h"
@@ -125,6 +127,45 @@ static void test_pic_masks(void)
 }
 #endif
 
+#ifdef ARCH_TEST_PIT
+extern bool arch_test_pit_wakeup(void);
+
+static void test_pit(void)
+{
+    timer_init();
+    assert(pic_get_mask() == 0xFFFE);
+    u64 disabled = cpu_irq_save();
+    assert(!(disabled & RFLAGS_INTERRUPT_ENABLE));
+    assert(timer_get_ticks() == 0);
+    cpu_irq_restore(disabled);
+    assert(!(read_rflags() & RFLAGS_INTERRUPT_ENABLE));
+
+    cpu_enable_interrupts();
+    u64 enabled = cpu_irq_save();
+    assert(enabled & RFLAGS_INTERRUPT_ENABLE);
+    u64 nested = cpu_irq_save();
+    cpu_irq_restore(nested);
+    assert(!(read_rflags() & RFLAGS_INTERRUPT_ENABLE));
+    cpu_irq_restore(enabled);
+
+    u64 start = timer_get_ticks();
+    assert(read_rflags() & RFLAGS_INTERRUPT_ENABLE);
+    for (u32 wakeup = 0; wakeup < 100; wakeup++) {
+        u64 before = timer_get_ticks();
+        assert(arch_test_pit_wakeup());
+        assert(timer_get_ticks() > before);
+    }
+    cpu_disable_interrupts();
+    u64 elapsed = timer_get_ticks() - start;
+    assert(elapsed >= 100);
+    assert(!(read_rflags() & RFLAGS_INTERRUPT_ENABLE));
+    assert(irq_get_unhandled_mask() == 0);
+    vga_write("PIT tick delta=0x");
+    vga_write_hex(elapsed);
+    vga_write("\nARCH_TEST pit PASS\n");
+}
+#endif
+
 /* Assembly falls through here if an expected fatal instruction did not fault. */
 void arch_test_unexpected_return(void) __noreturn;
 void arch_test_unexpected_return(void)
@@ -142,6 +183,9 @@ void arch_selftest_run(void)
     test_pic_masks();
     assert(!(read_rflags() & RFLAGS_INTERRUPT_ENABLE));
     vga_write("ARCH_TEST pic PASS\n");
+    cpu_halt_forever();
+#elif defined(ARCH_TEST_PIT)
+    test_pit();
     cpu_halt_forever();
 #elif defined(ARCH_TEST_UD)
     show_trigger("ud", arch_test_ud_fault);

@@ -6,6 +6,8 @@
 #include "idt.h"
 #include "types.h"
 #include "arch/io.h"
+#include "arch/cpu.h"
+#include "arch/timer.h"
 #include "arch/pic.h"
 #include "mm/multiboot2.h"
 #include "mm/pmm.h"
@@ -20,7 +22,7 @@
 extern void run_heap_tests(void);
 extern void run_pmm_tests(void);
 
-#ifndef ARCH_SELFTEST
+#if !defined(ARCH_SELFTEST) && !defined(RUN_TESTS)
 static u8 ps2_read(void)
 {
     while (!(inb(0x64) & 0x01))
@@ -67,8 +69,11 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
     kmalloc_init();
     pci_scan();
 
-// internal tests
-#ifdef RUN_TESTS
+#ifndef RUN_TESTS
+    timer_init();
+    cpu_enable_interrupts();
+    print_scancode_set(); // returned 0x41 - set 2
+#else
     vga_set_color(VGA_COLOR_YELLOW, VGA_COLOR_BLACK);
     vga_write("\n--- RUNNING IN-KERNEL TESTS ---\n");
 
@@ -80,12 +85,7 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
 
     /* Automatically shut down QEMU when tests succeed */
     outw(0xF4, 0x10);
-
-    while (1)
-        __asm__ volatile("hlt");
 #endif
-
-    print_scancode_set(); // returned 0x41 - set 2
 
     while (1) {
         __asm__ volatile("hlt");
