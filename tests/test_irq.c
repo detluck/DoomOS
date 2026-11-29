@@ -5,7 +5,7 @@
 #include "arch/pic.h"
 #include "lib/assert.h"
 #include "lib/log.h"
-#include "vga.h"
+#include "drivers/vga.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>

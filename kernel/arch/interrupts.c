@@ -4,7 +4,7 @@
 #include "arch/irq.h"
 #include "defs.h"
 #include "lib/assert.h"
-#include "vga.h"
+#include "drivers/vga.h"
 
 /* Called only by the assembly entry, with all GPRs saved and live DF cleared. */
 void interrupt_dispatch(const interrupt_context_t *context, uintptr_t entry_rsp)

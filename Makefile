@@ -145,7 +145,7 @@ $(BUILD_DIR)/host_test_vsnprintf: tests/test_vsnprintf.c kernel/lib/vsnprintf.c
 $(BUILD_DIR)/host_test_irq: tests/test_irq.c kernel/arch/irq.c kernel/arch/pic.c \
                           kernel/arch/interrupts.c \
                           $(wildcard tests/support/irq/arch/*.h kernel/include/arch/*.h) \
-                          kernel/include/types.h kernel/include/defs.h kernel/include/vga.h \
+                          kernel/include/types.h kernel/include/defs.h kernel/include/drivers/vga.h \
                           kernel/include/lib/assert.h kernel/include/lib/log.h
 	@mkdir -p $(dir $@)
 	$(HOST_CC) -Itests/support/irq $(HOST_TEST_CFLAGS) $(filter %.c,$^) -o $@
