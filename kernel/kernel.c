@@ -3,17 +3,24 @@
 #include "drivers/pci.h"
 #include "gdt.h"
 #include "tss.h"
+#include "idt.h"
 #include "types.h"
 #include "arch/io.h"
+#include "arch/pic.h"
 #include "mm/multiboot2.h"
 #include "mm/pmm.h"
 #include "mm/heap.h"
 #include "lib/assert.h"
 #include "lib/kprintf.h"
 
+#ifdef ARCH_SELFTEST
+#include "arch/selftest.h"
+#endif
+
 extern void run_heap_tests(void);
 extern void run_pmm_tests(void);
 
+#ifndef ARCH_SELFTEST
 static u8 ps2_read(void)
 {
     while (!(inb(0x64) & 0x01))
@@ -29,6 +36,7 @@ static void print_scancode_set(void)
     ps2_read(); // ACK
     kprintf("scancode set reply: 0x%x\n", ps2_read());
 }
+#endif
 
 void kernel_main(u64 magic, u64 mb2_info_adr)
 {
@@ -40,6 +48,7 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
 
     gdt_init();
     tss_init();
+    idt_init();
 
     if (!multiboot_init(magic, mb2_info_adr)) {
         panic("Failed to initialize Multiboot2: cannot detect physical memory!");
@@ -50,6 +59,11 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
     pmm_test();
     vmm_init();
     vmm_test();
+    idt_check_active();
+    pic_init();
+#ifdef ARCH_SELFTEST
+    arch_selftest_run();
+#else
     kmalloc_init();
     pci_scan();
 
@@ -76,4 +90,5 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
     while (1) {
         __asm__ volatile("hlt");
     }
+#endif
 }
