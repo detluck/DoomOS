@@ -1,10 +1,16 @@
 #include "drivers/pci.h"
 #include "arch/io.h"
+#include "lib/kprintf.h"
+
+#define LOG_SCOPE "PCI"
+#include "lib/log.h"
 
 #define PCI_DEVICES_MAX_COUNT 128
-
 #define PCI_WRITE_PORT 0xCF8
 #define PCI_READ_PORT 0xCFC
+
+#define PCI_BUS_MAX_COUNT 256
+#define PCI_DEV_MAX_ON_BUS 32
 
 #define PCI_BUS_SHIFT 16
 #define PCI_DEV_SHIFT 11
@@ -12,15 +18,142 @@
 #define PCI_DWORD_MASK 0xFC
 #define PCI_ACTIVATION_SHIFT 31
 
+#define PCI_VENDOR_NONE 0xFFFF
+#define PCI_HEADER_TYPE_MASK 0x7F
+#define PCI_HEADER_MULTIFUNCTION 0x80
+
+#define PCI_REG_VENDOR 0
+#define PCI_REG_CLASS 0x08
+#define PCI_REG_HEADER 0x0E
+#define PCI_REG_IRQ 0x3C
+
+#define WORD_MASK 0xFFFF
+#define BYTE_MASK 0xFF
+#define WORD_SHIFT 16
+#define BYTE_SHIFT 8
+
 static struct pci_device devices[PCI_DEVICES_MAX_COUNT];
 static size_t count;
-bool initialized = false;
+static bool initialized = false;
 
-u32 pci_config_read32(u8 bus, u8 dev, u8 func, u8 offset)
+static u32 pci_config_read32(u8 bus, u8 dev, u8 func, u8 offset)
 {
     u32 address = ((u32) bus << PCI_BUS_SHIFT) | ((u32) dev << PCI_DEV_SHIFT) |
                   ((u32) func << PCI_FUNC_SHIFT) | (offset & PCI_DWORD_MASK) |
                   (1u << PCI_ACTIVATION_SHIFT);
     outl(PCI_WRITE_PORT, address);
     return inl(PCI_READ_PORT);
+}
+
+static u16 pci_config_read16(u8 bus, u8 dev, u8 func, u8 offset)
+{
+    return (u16) ((pci_config_read32(bus, dev, func, offset) >> ((offset & 2) * 8)) & WORD_MASK);
+}
+
+static u8 pci_config_read8(u8 bus, u8 dev, u8 func, u8 offset)
+{
+    return (u8) ((pci_config_read32(bus, dev, func, offset) >> ((offset & 3) * 8)) & BYTE_MASK);
+}
+
+static void pci_record_function(u8 bus, u8 dev, u8 func)
+{
+    if (count == PCI_DEVICES_MAX_COUNT) {
+        pr_warn("PCI devices list is full, aborting adding one more device");
+        return;
+    }
+    u32 vendor_device = pci_config_read32(bus, dev, func, PCI_REG_VENDOR);
+    u32 class_sub_prog_rev = pci_config_read32(bus, dev, func, PCI_REG_CLASS);
+    u8 header_type = pci_config_read8(bus, dev, func, PCI_REG_HEADER);
+    u16 irq = pci_config_read16(bus, dev, func, PCI_REG_IRQ);
+    struct pci_device device = {0};
+    device.bus = bus;
+    device.dev = dev;
+    device.func = func;
+    device.vendor_id = (u16) (vendor_device & WORD_MASK);
+    device.device_id = (u16) ((vendor_device >> WORD_SHIFT) & WORD_MASK);
+    device.revision = (u8) (class_sub_prog_rev & BYTE_MASK);
+    device.prog_if = (u8) ((class_sub_prog_rev >> BYTE_SHIFT) & BYTE_MASK);
+    device.subclass = (u8) ((class_sub_prog_rev >> WORD_SHIFT) & BYTE_MASK);
+    device.class = (u8) ((class_sub_prog_rev >> (WORD_SHIFT + BYTE_SHIFT)) & BYTE_MASK);
+    device.header_type = header_type & PCI_HEADER_TYPE_MASK;
+    device.irq_line = (u8) (irq & BYTE_MASK);
+    device.irq_pin = (u8) ((irq >> BYTE_SHIFT) & BYTE_MASK);
+    devices[count] = device;
+    count++;
+}
+
+static u16 pci_vendor_id(u8 bus, u8 dev, u8 func)
+{
+    return pci_config_read16(bus, dev, func, PCI_REG_VENDOR);
+}
+
+static u8 pci_header_type(u8 bus, u8 dev, u8 func)
+{
+    return pci_config_read8(bus, dev, func, PCI_REG_HEADER);
+}
+
+static void pci_check_device(u8 bus, u8 dev)
+{
+    u8 func = 0;
+    u16 vendor = pci_vendor_id(bus, dev, func);
+    if (vendor == PCI_VENDOR_NONE) {
+        return;
+    }
+    pci_record_function(bus, dev, func);
+    u8 header = pci_header_type(bus, dev, func);
+    if ((header & PCI_HEADER_MULTIFUNCTION) != 0) {
+        // It's a multi-function device, so check remaining functions
+        for (func = 1; func < 8; func++) {
+            if (pci_vendor_id(bus, dev, func) != PCI_VENDOR_NONE) {
+                pci_record_function(bus, dev, func);
+            }
+        }
+    }
+}
+
+void pci_scan(void)
+{
+    if (initialized) {
+        return;
+    }
+    for (u16 bus = 0; bus < PCI_BUS_MAX_COUNT; bus++) {
+        for (u8 dev = 0; dev < PCI_DEV_MAX_ON_BUS; dev++) {
+            pci_check_device((u8) bus, dev);
+        }
+    }
+    initialized = true;
+}
+
+size_t pci_device_count()
+{
+    return count;
+}
+
+const struct pci_device *pci_find_class(u8 class, u8 subclass)
+{
+    for (size_t i = 0; i < count; i++) {
+        if (devices[i].class == class && devices[i].subclass == subclass) {
+            return &devices[i];
+        }
+    }
+    return NULL;
+}
+
+const struct pci_device *pci_find_device(u16 vendor_id, u16 device_id)
+{
+    for (size_t i = 0; i < count; i++) {
+        if (devices[i].vendor_id == vendor_id && devices[i].device_id == device_id) {
+            return &devices[i];
+        }
+    }
+    return NULL;
+}
+
+void pci_dump(void)
+{
+    for (size_t i = 0; i < count; i++) {
+        struct pci_device dev = devices[i];
+        kprintf("%d bus, vendor_id: %d, device_id %d, class %d, subclass %d\n", dev.bus,
+                dev.vendor_id, dev.device_id, dev.class, dev.subclass);
+    }
 }
