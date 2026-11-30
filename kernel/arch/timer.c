@@ -17,6 +17,7 @@ _Static_assert(PIT_DIVISOR > 0 && PIT_DIVISOR * 1000ULL <= PIT_INPUT_HZ,
                "Every u64 tick count must fit in u64 milliseconds");
 
 static volatile u64 ticks;
+static bool timer_ready;
 
 static void timer_interrupt(const interrupt_context_t *context)
 {
@@ -37,6 +38,7 @@ void timer_init(void)
     if (!pic_unmask_irq(PIT_IRQ)) {
         panic("PIT: cannot unmask IRQ0");
     }
+    timer_ready = true;
 }
 
 u64 timer_get_ticks(void)
@@ -50,4 +52,26 @@ u64 timer_get_ticks(void)
 u64 timer_get_ms(void)
 {
     return pit_ticks_to_ms(timer_get_ticks(), PIT_DIVISOR);
+}
+
+void sleep_ms(u32 ms)
+{
+    if (ms == 0) {
+        return;
+    }
+
+    u64 flags = cpu_irq_save();
+    if (!timer_ready) {
+        panic("sleep_ms: timer not initialized");
+    }
+    if (!(flags & RFLAGS_INTERRUPT_ENABLE)) {
+        panic("sleep_ms: interrupts disabled");
+    }
+
+    u64 start_ms = timer_get_ms();
+    while (timer_get_ms() - start_ms < ms) {
+        cpu_enable_interrupts_and_halt();
+        cpu_disable_interrupts();
+    }
+    cpu_irq_restore(flags);
 }

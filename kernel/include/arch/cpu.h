@@ -36,6 +36,12 @@ static inline void cpu_enable_interrupts(void)
     __asm__ volatile("sti" : : : "memory");
 }
 
+/* Enter with IF clear so a pending IRQ can wake the immediately following HLT. */
+static inline void cpu_enable_interrupts_and_halt(void)
+{
+    __asm__ volatile("sti; hlt" : : : "memory");
+}
+
 static inline u64 cpu_irq_save(void)
 {
     u64 flags = read_rflags();
