@@ -10,7 +10,7 @@ BUILD_DIR = build
 
 # Architecture self-tests run in isolated, compiler-specific builds only.
 ARCH_TEST ?=
-ARCH_TEST_NAMES = smoke ud gp pf df df-stack panic-reentry pic pit
+ARCH_TEST_NAMES = smoke ud gp pf df df-stack panic-reentry pic pit timebase
 ARCH_TEST_DEFINE_smoke = ARCH_TEST_SMOKE
 ARCH_TEST_DEFINE_ud = ARCH_TEST_UD
 ARCH_TEST_DEFINE_gp = ARCH_TEST_GP
@@ -20,6 +20,7 @@ ARCH_TEST_DEFINE_df-stack = ARCH_TEST_DF_STACK
 ARCH_TEST_DEFINE_panic-reentry = ARCH_TEST_PANIC_REENTRY
 ARCH_TEST_DEFINE_pic = ARCH_TEST_PIC
 ARCH_TEST_DEFINE_pit = ARCH_TEST_PIT
+ARCH_TEST_DEFINE_timebase = ARCH_TEST_TIMEBASE
 
 ifneq ($(strip $(ARCH_TEST)),)
 ifneq ($(words $(ARCH_TEST)),1)
@@ -60,7 +61,7 @@ KERNEL_TEST_SRC = tests/test_pmm.c tests/test_heap.c
 KERNEL_TEST_OBJ = $(patsubst tests/%.c, $(BUILD_DIR)/tests/%.o, $(KERNEL_TEST_SRC))
 
 # Host unit tests
-HOST_TESTS = string list vsnprintf irq
+HOST_TESTS = string list vsnprintf irq timer
 HOST_TEST_BIN = $(addprefix $(BUILD_DIR)/host_test_, $(HOST_TESTS))
 
 ifeq ($(RUN_TESTS),1)
@@ -89,6 +90,8 @@ $(BUILD_DIR)/asm/arch/%.o: kernel/arch/%.asm
 	$(AS) $(ASFLAGS) $< -o $@
 
 # Compile C files
+$(BUILD_DIR)/arch/timer.o: kernel/arch/pit_time.h kernel/include/arch/timer.h
+
 $(BUILD_DIR)/%.o: kernel/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(ARCH_TEST_FLAGS) -c $< -o $@
@@ -150,6 +153,11 @@ $(BUILD_DIR)/host_test_irq: tests/test_irq.c kernel/arch/irq.c kernel/arch/pic.c
                           kernel/include/lib/assert.h kernel/include/lib/log.h
 	@mkdir -p $(dir $@)
 	$(HOST_CC) -Itests/support/irq $(HOST_TEST_CFLAGS) $(filter %.c,$^) -o $@
+
+# Timer conversion tests use the same arithmetic as the PIT driver.
+$(BUILD_DIR)/host_test_timer: tests/test_timer.c kernel/arch/pit_time.h kernel/include/types.h
+	@mkdir -p $(dir $@)
+	$(HOST_CC) $(HOST_TEST_CFLAGS) -Ikernel/arch $< -o $@
 
 # Compile kernel integration tests
 $(BUILD_DIR)/tests/%.o: tests/%.c

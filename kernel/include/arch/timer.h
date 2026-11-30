@@ -7,3 +7,8 @@ void timer_init(void);
 
 /* Number of delivered IRQ0 ticks since initialization. Preserves the caller's IF. */
 u64 timer_get_ticks(void);
+
+/* Whole milliseconds from delivered ticks since initialization. Preserves the caller's IF.
+ * Periods missed while IRQ0 is blocked are not counted.
+ */
+u64 timer_get_ms(void);

@@ -127,9 +127,11 @@ static void test_pic_masks(void)
 }
 #endif
 
-#ifdef ARCH_TEST_PIT
+#if defined(ARCH_TEST_PIT) || defined(ARCH_TEST_TIMEBASE)
 extern bool arch_test_pit_wakeup(void);
+#endif
 
+#ifdef ARCH_TEST_PIT
 static void test_pit(void)
 {
     timer_init();
@@ -166,6 +168,43 @@ static void test_pit(void)
 }
 #endif
 
+#ifdef ARCH_TEST_TIMEBASE
+static void test_timebase(void)
+{
+    timer_init();
+    assert(pic_get_mask() == 0xFFFE);
+    assert(timer_get_ticks() == 0);
+    assert(timer_get_ms() == 0);
+    assert(!(read_rflags() & RFLAGS_INTERRUPT_ENABLE));
+
+    cpu_enable_interrupts();
+    u64 milliseconds = timer_get_ms();
+    assert(read_rflags() & RFLAGS_INTERRUPT_ENABLE);
+    u64 ticks;
+    do {
+        assert(arch_test_pit_wakeup());
+        u64 previous_ms = milliseconds;
+        u64 flags = cpu_irq_save();
+        ticks = timer_get_ticks();
+        milliseconds = timer_get_ms();
+        cpu_irq_restore(flags);
+
+        assert(milliseconds >= previous_ms);
+        /* Independent short-run reference for the programmed divisor of 1193. */
+        assert(ticks < 1000000);
+        assert(milliseconds == ticks * 1193000ULL / 1193182ULL);
+    } while (ticks < 7000);
+
+    cpu_disable_interrupts();
+    assert(irq_get_unhandled_mask() == 0);
+    vga_write("PIT ticks=0x");
+    vga_write_hex(ticks);
+    vga_write(" ms=0x");
+    vga_write_hex(milliseconds);
+    vga_write("\nARCH_TEST timebase PASS\n");
+}
+#endif
+
 /* Assembly falls through here if an expected fatal instruction did not fault. */
 void arch_test_unexpected_return(void) __noreturn;
 void arch_test_unexpected_return(void)
@@ -186,6 +225,9 @@ void arch_selftest_run(void)
     cpu_halt_forever();
 #elif defined(ARCH_TEST_PIT)
     test_pit();
+    cpu_halt_forever();
+#elif defined(ARCH_TEST_TIMEBASE)
+    test_timebase();
     cpu_halt_forever();
 #elif defined(ARCH_TEST_UD)
     show_trigger("ud", arch_test_ud_fault);
