@@ -1,9 +1,12 @@
 #include "arch/selftest.h"
 #include "arch/boot.h"
 #include "arch/cpu.h"
+#include "arch/irq.h"
+#include "arch/timer.h"
 #include "arch/pic.h"
 #include "idt.h"
 #include "lib/assert.h"
+#include "lib/kprintf.h"
 #include "mm/vmm.h"
 #include "drivers/vga.h"
 
@@ -125,6 +128,123 @@ static void test_pic_masks(void)
 }
 #endif
 
+#if defined(ARCH_TEST_PIT) || defined(ARCH_TEST_TIMEBASE)
+extern bool arch_test_pit_wakeup(void);
+#endif
+
+#ifdef ARCH_TEST_PIT
+static void test_pit(void)
+{
+    timer_init();
+    assert(pic_get_mask() == 0xFFFE);
+    u64 disabled = cpu_irq_save();
+    assert(!(disabled & RFLAGS_INTERRUPT_ENABLE));
+    assert(timer_get_ticks() == 0);
+    cpu_irq_restore(disabled);
+    assert(!(read_rflags() & RFLAGS_INTERRUPT_ENABLE));
+
+    cpu_enable_interrupts();
+    u64 enabled = cpu_irq_save();
+    assert(enabled & RFLAGS_INTERRUPT_ENABLE);
+    u64 nested = cpu_irq_save();
+    cpu_irq_restore(nested);
+    assert(!(read_rflags() & RFLAGS_INTERRUPT_ENABLE));
+    cpu_irq_restore(enabled);
+
+    u64 start = timer_get_ticks();
+    assert(read_rflags() & RFLAGS_INTERRUPT_ENABLE);
+    for (u32 wakeup = 0; wakeup < 100; wakeup++) {
+        u64 before = timer_get_ticks();
+        assert(arch_test_pit_wakeup());
+        assert(timer_get_ticks() > before);
+    }
+    cpu_disable_interrupts();
+    u64 elapsed = timer_get_ticks() - start;
+    assert(elapsed >= 100);
+    assert(!(read_rflags() & RFLAGS_INTERRUPT_ENABLE));
+    assert(irq_get_unhandled_mask() == 0);
+    vga_write("PIT tick delta=0x");
+    vga_write_hex(elapsed);
+    vga_write("\nARCH_TEST pit PASS\n");
+}
+#endif
+
+#ifdef ARCH_TEST_TIMEBASE
+static void test_timebase(void)
+{
+    timer_init();
+    assert(pic_get_mask() == 0xFFFE);
+    assert(timer_get_ticks() == 0);
+    assert(timer_get_ms() == 0);
+    assert(!(read_rflags() & RFLAGS_INTERRUPT_ENABLE));
+
+    cpu_enable_interrupts();
+    u64 milliseconds = timer_get_ms();
+    assert(read_rflags() & RFLAGS_INTERRUPT_ENABLE);
+    u64 ticks;
+    do {
+        assert(arch_test_pit_wakeup());
+        u64 previous_ms = milliseconds;
+        u64 flags = cpu_irq_save();
+        ticks = timer_get_ticks();
+        milliseconds = timer_get_ms();
+        cpu_irq_restore(flags);
+
+        assert(milliseconds >= previous_ms);
+        /* Independent short-run reference for the programmed divisor of 1193. */
+        assert(ticks < 1000000);
+        assert(milliseconds == ticks * 1193000ULL / 1193182ULL);
+    } while (ticks < 7000);
+
+    cpu_disable_interrupts();
+    assert(irq_get_unhandled_mask() == 0);
+    vga_write("PIT ticks=0x");
+    vga_write_hex(ticks);
+    vga_write(" ms=0x");
+    vga_write_hex(milliseconds);
+    vga_write("\nARCH_TEST timebase PASS\n");
+}
+#endif
+
+#ifdef ARCH_TEST_SLEEP
+static void check_sleep(u32 duration)
+{
+    u64 start_ticks = timer_get_ticks();
+    u64 start_ms = timer_get_ms();
+    bool start_if = (read_rflags() & RFLAGS_INTERRUPT_ENABLE) != 0;
+    sleep_ms(duration);
+    bool end_if = (read_rflags() & RFLAGS_INTERRUPT_ENABLE) != 0;
+    u64 end_ms = timer_get_ms();
+    u64 end_ticks = timer_get_ticks();
+
+    kprintf("sleep %u ms: ms %lu->%lu ticks %lu->%lu IF %d->%d\n", duration, start_ms, end_ms,
+            start_ticks, end_ticks, start_if, end_if);
+    assert(start_if && end_if);
+    assert(end_ms >= start_ms && end_ms - start_ms >= duration);
+    assert(duration == 0 || end_ticks > start_ticks);
+}
+
+static void test_sleep(void)
+{
+    sleep_ms(0);
+    assert(!(read_rflags() & RFLAGS_INTERRUPT_ENABLE));
+    vga_write("sleep 0 ms before timer init: IF 0->0\n");
+
+    timer_init();
+    assert(pic_get_mask() == 0xFFFE);
+    cpu_enable_interrupts();
+    check_sleep(0);
+    for (u32 run = 0; run < 3; run++) {
+        check_sleep(1);
+        check_sleep(10);
+        check_sleep(100);
+    }
+    cpu_disable_interrupts();
+    assert(irq_get_unhandled_mask() == 0);
+    vga_write("ARCH_TEST sleep PASS\n");
+}
+#endif
+
 /* Assembly falls through here if an expected fatal instruction did not fault. */
 void arch_test_unexpected_return(void) __noreturn;
 void arch_test_unexpected_return(void)
@@ -143,6 +263,26 @@ void arch_selftest_run(void)
     assert(!(read_rflags() & RFLAGS_INTERRUPT_ENABLE));
     vga_write("ARCH_TEST pic PASS\n");
     cpu_halt_forever();
+#elif defined(ARCH_TEST_PIT)
+    test_pit();
+    cpu_halt_forever();
+#elif defined(ARCH_TEST_TIMEBASE)
+    test_timebase();
+    cpu_halt_forever();
+#elif defined(ARCH_TEST_SLEEP)
+    test_sleep();
+    cpu_halt_forever();
+#elif defined(ARCH_TEST_SLEEP_IF_OFF)
+    timer_init();
+    assert(!(read_rflags() & RFLAGS_INTERRUPT_ENABLE));
+    sleep_ms(1);
+    panic("ARCH_TEST sleep-if-off FAIL: sleep returned");
+#elif defined(ARCH_TEST_SLEEP_UNINITIALIZED)
+    assert(pic_get_mask() == 0xFFFF);
+    cpu_enable_interrupts();
+    assert(read_rflags() & RFLAGS_INTERRUPT_ENABLE);
+    sleep_ms(1);
+    panic("ARCH_TEST sleep-uninitialized FAIL: sleep returned");
 #elif defined(ARCH_TEST_UD)
     show_trigger("ud", arch_test_ud_fault);
     arch_test_ud();

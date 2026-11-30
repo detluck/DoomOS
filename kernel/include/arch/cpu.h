@@ -30,3 +30,30 @@ static inline u64 read_rflags(void)
     __asm__ volatile("pushfq; popq %0" : "=r"(flags) : : "memory");
     return flags;
 }
+
+static inline void cpu_enable_interrupts(void)
+{
+    __asm__ volatile("sti" : : : "memory");
+}
+
+/* Enter with IF clear so a pending IRQ can wake the immediately following HLT. */
+static inline void cpu_enable_interrupts_and_halt(void)
+{
+    __asm__ volatile("sti; hlt" : : : "memory");
+}
+
+static inline u64 cpu_irq_save(void)
+{
+    u64 flags = read_rflags();
+    cpu_disable_interrupts();
+    return flags;
+}
+
+static inline void cpu_irq_restore(u64 flags)
+{
+    if (flags & RFLAGS_INTERRUPT_ENABLE) {
+        cpu_enable_interrupts();
+    } else {
+        cpu_disable_interrupts();
+    }
+}
