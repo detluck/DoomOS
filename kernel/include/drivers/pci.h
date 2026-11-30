@@ -26,7 +26,6 @@ enum pci_bar_type {
 struct pci_bar {
     enum pci_bar_type type;
     u64 base;
-    u64 size;
     bool prefetchable; // memory only
     bool is_64bit;     // memory only
 };
@@ -40,3 +39,5 @@ struct pci_bar pci_read_bar(const struct pci_device *dev, u8 index);
 void pci_enable(const struct pci_device *dev, u16 flags);
 
 void pci_dump(void);
+void pci_bar_dump(const struct pci_bar *bar);
+void pci_dump_all_bars(void);

@@ -66,6 +66,7 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
 #else
     kmalloc_init();
     pci_scan();
+    pci_dump_all_bars();
 
 // internal tests
 #ifdef RUN_TESTS
