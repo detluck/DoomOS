@@ -10,7 +10,8 @@ BUILD_DIR = build
 
 # Architecture self-tests run in isolated, compiler-specific builds only.
 ARCH_TEST ?=
-ARCH_TEST_NAMES = smoke ud gp pf df df-stack panic-reentry pic
+ARCH_TEST_NAMES = smoke ud gp pf df df-stack panic-reentry pic pit timebase \
+                  sleep sleep-if-off sleep-uninitialized keyboard
 ARCH_TEST_DEFINE_smoke = ARCH_TEST_SMOKE
 ARCH_TEST_DEFINE_ud = ARCH_TEST_UD
 ARCH_TEST_DEFINE_gp = ARCH_TEST_GP
@@ -19,6 +20,12 @@ ARCH_TEST_DEFINE_df = ARCH_TEST_DF
 ARCH_TEST_DEFINE_df-stack = ARCH_TEST_DF_STACK
 ARCH_TEST_DEFINE_panic-reentry = ARCH_TEST_PANIC_REENTRY
 ARCH_TEST_DEFINE_pic = ARCH_TEST_PIC
+ARCH_TEST_DEFINE_pit = ARCH_TEST_PIT
+ARCH_TEST_DEFINE_timebase = ARCH_TEST_TIMEBASE
+ARCH_TEST_DEFINE_sleep = ARCH_TEST_SLEEP
+ARCH_TEST_DEFINE_sleep-if-off = ARCH_TEST_SLEEP_IF_OFF
+ARCH_TEST_DEFINE_sleep-uninitialized = ARCH_TEST_SLEEP_UNINITIALIZED
+ARCH_TEST_DEFINE_keyboard = ARCH_TEST_KEYBOARD
 
 ifneq ($(strip $(ARCH_TEST)),)
 ifneq ($(words $(ARCH_TEST)),1)
@@ -59,7 +66,7 @@ KERNEL_TEST_SRC = tests/test_pmm.c tests/test_heap.c
 KERNEL_TEST_OBJ = $(patsubst tests/%.c, $(BUILD_DIR)/tests/%.o, $(KERNEL_TEST_SRC))
 
 # Host unit tests
-HOST_TESTS = string list vsnprintf irq keyboard
+HOST_TESTS = string list vsnprintf irq timer keyboard
 HOST_TEST_BIN = $(addprefix $(BUILD_DIR)/host_test_, $(HOST_TESTS))
 
 ifeq ($(RUN_TESTS),1)
@@ -73,7 +80,7 @@ KERNEL_ISO = $(BUILD_DIR)/kernel.iso
 HOST_CC ?= gcc
 
 .PHONY: all run run-iso iso clean test host-test test-kernel run-tests debug-tests format format-check lint
-.PHONY: run-arch-test
+.PHONY: run-arch-test test-keyboard
 
 all: $(KERNEL_BIN)
 
@@ -88,6 +95,8 @@ $(BUILD_DIR)/asm/arch/%.o: kernel/arch/%.asm
 	$(AS) $(ASFLAGS) $< -o $@
 
 # Compile C files
+$(BUILD_DIR)/arch/timer.o: kernel/arch/pit_time.h kernel/include/arch/timer.h kernel/include/arch/cpu.h
+
 $(BUILD_DIR)/%.o: kernel/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(ARCH_TEST_FLAGS) -c $< -o $@
@@ -145,15 +154,23 @@ $(BUILD_DIR)/host_test_vsnprintf: tests/test_vsnprintf.c kernel/lib/vsnprintf.c
 $(BUILD_DIR)/host_test_irq: tests/test_irq.c kernel/arch/irq.c kernel/arch/pic.c \
                           kernel/arch/interrupts.c \
                           $(wildcard tests/support/irq/arch/*.h kernel/include/arch/*.h) \
-                          kernel/include/types.h kernel/include/defs.h kernel/include/vga.h \
+                          kernel/include/types.h kernel/include/defs.h kernel/include/drivers/vga.h \
                           kernel/include/lib/assert.h kernel/include/lib/log.h
 	@mkdir -p $(dir $@)
 	$(HOST_CC) -Itests/support/irq $(HOST_TEST_CFLAGS) $(filter %.c,$^) -o $@
 
 # Keyboard tests: real driver with stubbed IRQ/PIC/port I/O
-$(BUILD_DIR)/host_test_keyboard: tests/test_keyboard.c kernel/drivers/keyboard.c
+$(BUILD_DIR)/host_test_keyboard: tests/test_keyboard.c kernel/drivers/keyboard.c \
+                                kernel/include/keyboard.h kernel/include/uapi/input-event-codes.h \
+                                $(wildcard tests/support/irq/arch/*.h kernel/include/arch/*.h) \
+                                kernel/include/types.h kernel/include/defs.h kernel/include/lib/assert.h
 	@mkdir -p $(dir $@)
-	$(HOST_CC) -Itests/support/irq $(HOST_TEST_CFLAGS) $^ -o $@
+	$(HOST_CC) -Itests/support/irq $(HOST_TEST_CFLAGS) $(filter %.c,$^) -o $@
+
+# Timer conversion tests use the same arithmetic as the PIT driver.
+$(BUILD_DIR)/host_test_timer: tests/test_timer.c kernel/arch/pit_time.h kernel/include/types.h
+	@mkdir -p $(dir $@)
+	$(HOST_CC) $(HOST_TEST_CFLAGS) -Ikernel/arch $< -o $@
 
 # Compile kernel integration tests
 $(BUILD_DIR)/tests/%.o: tests/%.c
@@ -175,7 +192,11 @@ test-host: $(HOST_TEST_BIN)
 	@printf '\n\033[0;32mAll host tests passed!\033[0m\n'
 
 # Run everything: host unit tests first, then headless kernel tests in QEMU
-test: test-host test-kernel
+test: test-host test-kernel test-keyboard
+
+test-keyboard:
+	$(MAKE) iso ARCH_TEST=keyboard
+	python3 tests/qemu_keyboard.py build/arch-tests/$(notdir $(firstword $(CC)))/keyboard/kernel.iso
 
 # Headless kernel-level tests (CI): expects QEMU exit code 33 (isa-debug-exit 0x10)
 test-kernel:

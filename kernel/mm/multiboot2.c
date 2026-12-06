@@ -2,7 +2,7 @@
 #include "arch/boot.h"
 #define LOG_SCOPE "MULTIBOOT"
 #include "lib/log.h"
-#include "vga.h"
+#include "drivers/vga.h"
 
 static phys_addr_t mb2_phys = 0;
 static u64 mb2_size = 0;

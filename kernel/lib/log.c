@@ -2,7 +2,7 @@
 
 #include "lib/kprintf.h"
 #include "lib/log.h"
-#include "vga.h"
+#include "drivers/vga.h"
 
 static void print_scope(const char *scope)
 {

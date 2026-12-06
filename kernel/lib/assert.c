@@ -1,5 +1,5 @@
 #include "lib/assert.h"
-#include "vga.h"
+#include "drivers/vga.h"
 #include "arch/io.h"
 #include "arch/cpu.h"
 

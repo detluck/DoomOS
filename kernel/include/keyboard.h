@@ -5,11 +5,14 @@
 typedef struct {
     u8 key; /* KEY_* from uapi/input-event-codes.h */
     bool pressed;
-    char ascii; /* 0 if the key has no printable form */
+    char ascii; /* US ASCII, including control characters. Zero on release or unmapped keys. */
 } key_event_t;
 
-/* IF=0, after pic_init. Registers and unmasks IRQ1. */
+/* Initialize once with IF=0 after pic_init(). Opens IRQ1 after successful setup. */
 void keyboard_init(void);
 
-/* Pops one event; false when empty. Safe against the IRQ handler. */
-bool keyboard_poll(key_event_t *ev);
+/* Pops one event, preserves IF. False when empty. A full queue drops new events. */
+bool keyboard_poll(key_event_t *event);
+
+/* Wait for the next event in the kernel main path. Requires and preserves IF=1. */
+key_event_t keyboard_wait(void);

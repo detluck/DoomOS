@@ -56,4 +56,52 @@ arch_test_df_stack_fault:
     mov rsp, rbx                ; unexpected success: restore a valid C-entry stack
     jmp arch_test_unexpected_return
 
+; Exercise all 64 bits, with a distinct value per register. CMP can encode
+; these negative immediates directly, so the checks need no scratch register.
+%macro irq_registers 16
+    %xdefine %%operation %1
+    %assign %%sentinel -101
+    %rep 15
+        %rotate 1
+        %%operation %1, %%sentinel
+        %ifidni %%operation, cmp
+            jne .failed
+        %endif
+        %assign %%sentinel %%sentinel - 1
+    %endrep
+%endmacro
+
+global arch_test_irq_wakeup
+arch_test_irq_wakeup:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov [irq_saved_rsp], rsp
+    irq_registers mov, rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r13, r14, r15
+    sti                         ; also accept a pending IRQ when called with IF clear
+    hlt
+    cmp rsp, [irq_saved_rsp]
+    jne .failed
+    irq_registers cmp, rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r13, r14, r15
+    mov eax, 1
+    jmp .restore
+.failed:
+    mov rsp, [irq_saved_rsp]
+    xor eax, eax
+.restore:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+section .bss
+align 8
+irq_saved_rsp: resq 1
+
 section .note.GNU-stack noalloc noexec nowrite progbits
