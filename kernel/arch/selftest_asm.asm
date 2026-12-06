@@ -58,7 +58,7 @@ arch_test_df_stack_fault:
 
 ; Exercise all 64 bits, with a distinct value per register. CMP can encode
 ; these negative immediates directly, so the checks need no scratch register.
-%macro pit_registers 16
+%macro irq_registers 16
     %xdefine %%operation %1
     %assign %%sentinel -101
     %rep 15
@@ -71,24 +71,25 @@ arch_test_df_stack_fault:
     %endrep
 %endmacro
 
-global arch_test_pit_wakeup
-arch_test_pit_wakeup:
+global arch_test_irq_wakeup
+arch_test_irq_wakeup:
     push rbx
     push rbp
     push r12
     push r13
     push r14
     push r15
-    mov [pit_saved_rsp], rsp
-    pit_registers mov, rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r13, r14, r15
+    mov [irq_saved_rsp], rsp
+    irq_registers mov, rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r13, r14, r15
+    sti                         ; also accept a pending IRQ when called with IF clear
     hlt
-    cmp rsp, [pit_saved_rsp]
+    cmp rsp, [irq_saved_rsp]
     jne .failed
-    pit_registers cmp, rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r13, r14, r15
+    irq_registers cmp, rax, rbx, rcx, rdx, rsi, rdi, rbp, r8, r9, r10, r11, r12, r13, r14, r15
     mov eax, 1
     jmp .restore
 .failed:
-    mov rsp, [pit_saved_rsp]
+    mov rsp, [irq_saved_rsp]
     xor eax, eax
 .restore:
     pop r15
@@ -101,6 +102,6 @@ arch_test_pit_wakeup:
 
 section .bss
 align 8
-pit_saved_rsp: resq 1
+irq_saved_rsp: resq 1
 
 section .note.GNU-stack noalloc noexec nowrite progbits

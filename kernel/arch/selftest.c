@@ -2,6 +2,7 @@
 #include "arch/boot.h"
 #include "arch/cpu.h"
 #include "arch/irq.h"
+#include "arch/io.h"
 #include "arch/timer.h"
 #include "arch/pic.h"
 #include "idt.h"
@@ -9,6 +10,8 @@
 #include "lib/kprintf.h"
 #include "mm/vmm.h"
 #include "drivers/vga.h"
+#include "keyboard.h"
+#include "uapi/input-event-codes.h"
 
 #ifdef ARCH_SELFTEST
 
@@ -128,8 +131,50 @@ static void test_pic_masks(void)
 }
 #endif
 
-#if defined(ARCH_TEST_PIT) || defined(ARCH_TEST_TIMEBASE)
-extern bool arch_test_pit_wakeup(void);
+#if defined(ARCH_TEST_PIT) || defined(ARCH_TEST_TIMEBASE) || defined(ARCH_TEST_KEYBOARD)
+extern bool arch_test_irq_wakeup(void);
+#endif
+
+#ifdef ARCH_TEST_KEYBOARD
+static void check_key(key_event_t event, u8 key, bool pressed, char ascii)
+{
+    assert(event.key == key && event.pressed == pressed && event.ascii == ascii);
+}
+
+static void test_keyboard(void)
+{
+    keyboard_init();
+    assert(pic_get_mask() == 0xFFFD);
+    /* The host sends 'a' when ready. IRQ1 is the only unmasked wake source. */
+    outb(0xE9, 'K');
+    key_event_t event;
+    do {
+        assert(arch_test_irq_wakeup());
+        cpu_disable_interrupts();
+    } while (!keyboard_poll(&event));
+    check_key(event, KEY_A, true, 'a');
+    cpu_enable_interrupts();
+    check_key(keyboard_wait(), KEY_A, false, 0);
+
+    cpu_disable_interrupts();
+    timer_init();
+    assert(pic_get_mask() == 0xFFFC);
+    cpu_enable_interrupts();
+    outb(0xE9, 'T');
+    /* Collect the next make and break across sleeps, even on a slow host. */
+    for (u8 index = 0; index < 2; index++) {
+        do {
+            u64 start = timer_get_ms();
+            sleep_ms(50);
+            assert(timer_get_ms() - start >= 50);
+        } while (!keyboard_poll(&event));
+        check_key(event, KEY_B, index == 0, index == 0 ? 'b' : 0);
+    }
+    cpu_disable_interrupts();
+    assert(irq_get_unhandled_mask() == 0);
+    vga_write("ARCH_TEST keyboard PASS\n");
+    outb(0xF4, 0x10);
+}
 #endif
 
 #ifdef ARCH_TEST_PIT
@@ -155,7 +200,7 @@ static void test_pit(void)
     assert(read_rflags() & RFLAGS_INTERRUPT_ENABLE);
     for (u32 wakeup = 0; wakeup < 100; wakeup++) {
         u64 before = timer_get_ticks();
-        assert(arch_test_pit_wakeup());
+        assert(arch_test_irq_wakeup());
         assert(timer_get_ticks() > before);
     }
     cpu_disable_interrupts();
@@ -183,7 +228,7 @@ static void test_timebase(void)
     assert(read_rflags() & RFLAGS_INTERRUPT_ENABLE);
     u64 ticks;
     do {
-        assert(arch_test_pit_wakeup());
+        assert(arch_test_irq_wakeup());
         u64 previous_ms = milliseconds;
         u64 flags = cpu_irq_save();
         ticks = timer_get_ticks();
@@ -265,6 +310,9 @@ void arch_selftest_run(void)
     cpu_halt_forever();
 #elif defined(ARCH_TEST_PIT)
     test_pit();
+    cpu_halt_forever();
+#elif defined(ARCH_TEST_KEYBOARD)
+    test_keyboard();
     cpu_halt_forever();
 #elif defined(ARCH_TEST_TIMEBASE)
     test_timebase();

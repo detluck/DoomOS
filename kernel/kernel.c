@@ -13,7 +13,7 @@
 #include "mm/pmm.h"
 #include "mm/heap.h"
 #include "lib/assert.h"
-#include "lib/kprintf.h"
+#include "keyboard.h"
 
 #ifdef ARCH_SELFTEST
 #include "arch/selftest.h"
@@ -21,24 +21,6 @@
 
 extern void run_heap_tests(void);
 extern void run_pmm_tests(void);
-
-#if !defined(ARCH_SELFTEST) && !defined(RUN_TESTS)
-static u8 ps2_read(void)
-{
-    while (!(inb(0x64) & 0x01))
-        ;
-    return inb(0x60);
-}
-
-static void print_scancode_set(void)
-{
-    outb(0x60, 0xF0);
-    ps2_read(); // ACK
-    outb(0x60, 0x00);
-    ps2_read(); // ACK
-    kprintf("scancode set reply: 0x%x\n", ps2_read());
-}
-#endif
 
 void kernel_main(u64 magic, u64 mb2_info_adr)
 {
@@ -72,8 +54,16 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
 
 #ifndef RUN_TESTS
     timer_init();
+    keyboard_init();
     cpu_enable_interrupts();
-    print_scancode_set(); // returned 0x41 - set 2
+    vga_set_color(VGA_COLOR_WHITE, VGA_COLOR_BLACK);
+    vga_write("\nKeyboard ready.\n");
+    for (;;) {
+        key_event_t event = keyboard_wait();
+        if (event.pressed && event.ascii && event.ascii != '\033') {
+            vga_putchar(event.ascii);
+        }
+    }
 #else
     vga_set_color(VGA_COLOR_YELLOW, VGA_COLOR_BLACK);
     vga_write("\n--- RUNNING IN-KERNEL TESTS ---\n");
@@ -86,10 +76,7 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
 
     /* Automatically shut down QEMU when tests succeed */
     outw(0xF4, 0x10);
+    cpu_halt_forever();
 #endif
-
-    while (1) {
-        __asm__ volatile("hlt");
-    }
 #endif
 }
