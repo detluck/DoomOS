@@ -111,9 +111,15 @@ iso: $(KERNEL_BIN)
 	cp boot/grub.cfg $(ISO_DIR)/boot/grub/grub.cfg
 	grub-mkrescue -o $(KERNEL_ISO) $(ISO_DIR)
 
+DISK_IMG := $(BUILD_DIR)/disk.img
+
+$(DISK_IMG):
+	@mkdir -p $(dir $@)
+	truncate -s 64M $@
+
 # Run GRUB bootable ISO in QEMU (Multiboot 2)
-run: iso
-	qemu-system-x86_64 -cdrom $(KERNEL_ISO)
+run: iso $(DISK_IMG)
+	qemu-system-x86_64 -cdrom $(KERNEL_ISO) -drive file=$(DISK_IMG),format=raw,if=ide,index=0
 
 run-iso: run
 

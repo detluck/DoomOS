@@ -1,6 +1,7 @@
 #include "mm/vmm.h"
 #include "drivers/vga.h"
 #include "drivers/pci.h"
+#include "drivers/ata.h"
 #include "gdt.h"
 #include "tss.h"
 #include "idt.h"
@@ -69,6 +70,8 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
     kmalloc_init();
     pci_scan();
     pci_dump_all_bars();
+    ata_init();
+    ata_dump_devices();
 
 #ifndef RUN_TESTS
     timer_init();
