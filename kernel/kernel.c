@@ -14,6 +14,7 @@
 #include "mm/heap.h"
 #include "lib/assert.h"
 #include "keyboard.h"
+#include "shell.h"
 
 #ifdef ARCH_SELFTEST
 #include "arch/selftest.h"
@@ -57,13 +58,8 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
     keyboard_init();
     cpu_enable_interrupts();
     vga_set_color(VGA_COLOR_WHITE, VGA_COLOR_BLACK);
-    vga_write("\nKeyboard ready.\n");
-    for (;;) {
-        key_event_t event = keyboard_wait();
-        if (event.pressed && event.ascii && event.ascii != '\033') {
-            vga_putchar(event.ascii);
-        }
-    }
+    vga_putchar('\n');
+    shell_run();
 #else
     vga_set_color(VGA_COLOR_YELLOW, VGA_COLOR_BLACK);
     vga_write("\n--- RUNNING IN-KERNEL TESTS ---\n");
