@@ -4,6 +4,7 @@
 #include "drivers/vga.h"
 #include "keyboard.h"
 #include "lib/kprintf.h"
+#include "arch/io.h"
 
 #define SHELL_LINE_CAPACITY 128
 
@@ -75,12 +76,22 @@ static void command_time(char *args)
     kprintf("%lu ms\n", timer_get_ms());
 }
 
+static void command_shutdown(char *args)
+{
+    if (shell_next_word(&args)) {
+        vga_write("Usage: shutdown\n");
+        return;
+    }
+    outw(0x604, 0x2000);
+}
+
 static const shell_command_t commands[] = {
     {.name = "help",
      .description = "List commands or show help for a command.",
      .run = command_help},
     {.name = "clear", .description = "Clear the screen.", .run = command_clear},
     {.name = "time", .description = "Show kernel uptime in milliseconds.", .run = command_time},
+    {.name = "shutdown", .description = "Shutsdown.", .run = command_shutdown},
     {0},
 };
 
