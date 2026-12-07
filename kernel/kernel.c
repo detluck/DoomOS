@@ -43,6 +43,10 @@ void kernel_main(u64 magic, u64 mb2_info_adr)
     pmm_init();
     pmm_test();
     vmm_init();
+    const struct multiboot_tag_framebuffer *fb = multiboot_get_framebuffer();
+    if (fb) {
+        vga_fb_init(fb->addr, fb->pitch);
+    }
     vmm_test();
     idt_check_active();
     pic_init();

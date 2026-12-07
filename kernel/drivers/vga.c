@@ -1,47 +1,63 @@
 #include "drivers/vga.h"
 #include "types.h"
-#include "arch/io.h"
-
-// https://github.com/torvalds/linux/blob/master/include/video/vga.h
+#include "arch/boot.h"
 
 static size_t cursor_row = 0;
 static size_t cursor_col = 0;
 static u8 color = 0;
-static volatile u16 *buffer = VGA_MEMORY;
+static u16 buffer[VGA_WIDTH * VGA_HEIGHT];
+static u16 shown[VGA_WIDTH * VGA_HEIGHT]; // what is on screen, so only changes get drawn
+static u8 *fb = NULL;
+static u32 pitch = 0;
+
+extern const u8 font[]; // 256 glyphs, 8x16
+
+static const u32 palette[16] = {
+    0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xAA5500, 0xAAAAAA,
+    0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
+};
 
 static inline u16 make_entry(char c, u8 entry_color)
 {
     return (u16) ((u16) entry_color << 8) | (u8) c;
 }
 
-// crtc registers on ports 0x3D4 / 0x3D5
-/*static inline void outb(u16 port, u8 val)
+static void draw_cell(size_t i, bool cursor)
 {
-    __asm__ volatile("outb %0, %1" : : "a"(val), "Nd"(port));
-}*/
+    const u8 *glyph = font + (buffer[i] & 0xFF) * 16;
+    u32 fg = palette[(buffer[i] >> 8) & 0xF];
+    u32 bg = palette[buffer[i] >> 12];
+    u8 *line = fb + i / VGA_WIDTH * 16 * pitch + i % VGA_WIDTH * 8 * sizeof(u32);
 
-/*static inline u8 inb(u16 port)
-{
-    u8 ret;
-    __asm__ volatile("inb %1, %0" : "=a"(ret) : "Nd"(port));
-    return ret;
-}*/
-
-static void update_hardware_cursor(void)
-{
-    u16 pos = (u16) (cursor_row * VGA_WIDTH + cursor_col);
-    outb(0x3D4, 14);
-    outb(0x3D5, (u8) (pos >> 8));
-    outb(0x3D4, 15);
-    outb(0x3D5, (u8) (pos & 0xFF));
+    for (int y = 0; y < 16; y++, line += pitch) {
+        u8 bits = cursor && y >= 14 ? 0xFF : glyph[y];
+        for (int x = 0; x < 8; x++) {
+            ((volatile u32 *) line)[x] = bits & (0x80 >> x) ? fg : bg;
+        }
+    }
 }
 
-void vga_enable_cursor(u8 start_scanline, u8 end_scanline)
+static void flush(void)
 {
-    outb(0x3D4, 0x0A);
-    outb(0x3D5, (u8) ((inb(0x3D5) & 0xC0) | start_scanline));
-    outb(0x3D4, 0x0B);
-    outb(0x3D5, (u8) ((inb(0x3D5) & 0xE0) | end_scanline));
+    if (!fb) {
+        return;
+    }
+    for (size_t i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++) {
+        if (buffer[i] != shown[i]) {
+            draw_cell(i, false);
+            shown[i] = buffer[i];
+        }
+    }
+    size_t cur = cursor_row * VGA_WIDTH + cursor_col;
+    draw_cell(cur, true);
+    shown[cur] = 0xFFFF; // forces a redraw once the cursor leaves
+}
+
+void vga_fb_init(u64 addr, u32 fb_pitch)
+{
+    fb = (u8 *) PHYS_TO_VIRT_DIRECT(addr);
+    pitch = fb_pitch;
+    flush();
 }
 
 void vga_set_color(u8 fg, u8 bg)
@@ -56,7 +72,7 @@ void vga_set_cursor_pos(size_t row, size_t col)
     }
     cursor_row = row;
     cursor_col = col;
-    update_hardware_cursor();
+    flush();
 }
 
 void vga_get_cursor_pos(size_t *row, size_t *col)
@@ -75,7 +91,7 @@ void vga_clear(void)
 
     cursor_row = 0;
     cursor_col = 0;
-    update_hardware_cursor();
+    flush();
 }
 
 static void scroll_raw(void)
@@ -100,7 +116,7 @@ static void scroll_raw(void)
 void vga_scroll(void)
 {
     scroll_raw();
-    update_hardware_cursor();
+    flush();
 }
 
 static void newline(void)
@@ -125,7 +141,6 @@ static void backspace_raw(void)
     buffer[cursor_row * VGA_WIDTH + cursor_col] = make_entry(' ', color);
 }
 
-// writes one char without touching the hardware cursor; callers update it once
 static void put_char_raw(char c)
 {
     if (c == '\n') {
@@ -153,13 +168,13 @@ static void put_char_raw(char c)
 void vga_putchar(char c)
 {
     put_char_raw(c);
-    update_hardware_cursor();
+    flush();
 }
 
 void vga_backspace(void)
 {
     backspace_raw();
-    update_hardware_cursor();
+    flush();
 }
 
 void vga_write(const char *str)
@@ -167,7 +182,7 @@ void vga_write(const char *str)
     for (size_t i = 0; str[i] != '\0'; i++) {
         put_char_raw(str[i]);
     }
-    update_hardware_cursor();
+    flush();
 }
 
 void vga_write_hex(u64 value)
@@ -187,30 +202,8 @@ void vga_write_hex(u64 value)
     vga_write(&tmp[i + 1]);
 }
 
-void vga_set_blink(bool enabled)
-{
-    u8 value;
-
-    inb(0x3DA);
-    outb(0x3C0, 0x10);
-    value = inb(0x3C1);
-
-    if (enabled)
-        value |= (1 << 3);
-    else
-        value &= ~(1 << 3);
-
-    inb(0x3DA);
-    outb(0x3C0, 0x10);
-    outb(0x3C0, value);
-    outb(0x3C0, 0x20);
-}
-
 void vga_init(void)
 {
-    vga_set_blink(false);
-
     vga_set_color(VGA_COLOR_WHITE, VGA_COLOR_BLACK);
-    vga_enable_cursor(0, 15); // full-height blinking cursor
     vga_clear();
 }

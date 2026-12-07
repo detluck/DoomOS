@@ -86,10 +86,18 @@ struct multiboot_tag_mmap {
     struct multiboot_mmap_entry entries[];
 };
 
+struct multiboot_tag_framebuffer {
+    u32 type, size;
+    u64 addr;
+    u32 pitch, width, height;
+    u8 bpp, fb_type;
+};
+
 bool multiboot_init(u64 magic, u64 info_adr);
 
 bool multiboot_get_bounds(phys_addr_t *phys_start, u64 *size);
 u64 multiboot_get_max_phys(void);
 const struct multiboot_tag_mmap *get_multiboot_mmap(void);
+const struct multiboot_tag_framebuffer *multiboot_get_framebuffer(void);
 
 void print_multiboot_mmap(void);
