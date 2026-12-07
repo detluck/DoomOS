@@ -67,8 +67,6 @@ void vga_get_cursor_pos(size_t *row, size_t *col)
 
 void vga_clear(void)
 {
-    color = 0;
-
     for (size_t y = 0; y < VGA_HEIGHT; y++) {
         for (size_t x = 0; x < VGA_WIDTH; x++) {
             buffer[y * VGA_WIDTH + x] = make_entry(' ', color);
