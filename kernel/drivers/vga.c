@@ -32,7 +32,7 @@ static void draw_cell(size_t i, bool cursor)
     for (int y = 0; y < 16; y++, line += pitch) {
         u8 bits = cursor && y >= 14 ? 0xFF : glyph[y];
         for (int x = 0; x < 8; x++) {
-            ((volatile u32 *) line)[x] = bits & (0x80 >> x) ? fg : bg;
+            ((volatile u32 *) line)[x] = (bits & (0x80 >> x)) ? fg : bg;
         }
     }
 }
