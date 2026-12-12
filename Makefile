@@ -62,7 +62,7 @@ ASM_OBJ = $(BOOT_ASM_OBJ) $(ARCH_ASM_OBJ)
 C_OBJ = $(patsubst kernel/%.c, $(BUILD_DIR)/%.o, $(C_SRC))
 
 # Kernel integration tests
-KERNEL_TEST_SRC = tests/test_pmm.c tests/test_heap.c
+KERNEL_TEST_SRC = tests/test_pmm.c tests/test_heap.c tests/test_ata.c
 KERNEL_TEST_OBJ = $(patsubst tests/%.c, $(BUILD_DIR)/tests/%.o, $(KERNEL_TEST_SRC))
 
 # Host unit tests
@@ -112,15 +112,20 @@ iso: $(KERNEL_BIN)
 	cp boot/grub.cfg $(ISO_DIR)/boot/grub/grub.cfg
 	grub-mkrescue -o $(KERNEL_ISO) $(ISO_DIR)
 
+# Test disk: 64 MiB, formatted as FAT32 (sector 0 gets the 0x55AA signature).
+# The ATA tests expect exactly 131072 sectors (TEST_DISK_SECTORS in tests/test_ata.c).
 DISK_IMG := $(BUILD_DIR)/disk.img
+# -boot d: boot the CD first, because the formatted disk now looks bootable to the BIOS.
+QEMU_DISK = -boot d -drive file=$(DISK_IMG),format=raw,if=ide,index=0
 
 $(DISK_IMG):
 	@mkdir -p $(dir $@)
 	truncate -s 64M $@
+	mkfs.fat -F 32 $@
 
 # Run GRUB bootable ISO in QEMU (Multiboot 2)
 run: iso $(DISK_IMG)
-	qemu-system-x86_64 -cdrom $(KERNEL_ISO) -drive file=$(DISK_IMG),format=raw,if=ide,index=0
+	qemu-system-x86_64 -cdrom $(KERNEL_ISO) $(QEMU_DISK)
 
 run-iso: run
 
@@ -205,9 +210,9 @@ test-keyboard:
 	python3 tests/qemu_keyboard.py build/arch-tests/$(notdir $(firstword $(CC)))/keyboard/kernel.iso
 
 # Headless kernel-level tests (CI): expects QEMU exit code 33 (isa-debug-exit 0x10)
-test-kernel:
+test-kernel: $(DISK_IMG)
 	$(MAKE) BUILD_DIR=build-test iso RUN_TESTS=1
-	timeout 60s qemu-system-x86_64 -cdrom build-test/kernel.iso -display none -no-reboot \
+	timeout 60s qemu-system-x86_64 -cdrom build-test/kernel.iso $(QEMU_DISK) -display none -no-reboot \
 		-device isa-debug-exit,iobase=0xf4,iosize=0x04 \
 		-d int,cpu_reset -D build-test/qemu.log; \
 	status=$$?; \
@@ -221,14 +226,14 @@ test-kernel:
 	printf '\033[0;32m[PASS] Kernel tests passed!\033[0m\n'
 
 # Show the kernel tests in a QEMU window (VGA output visible), VM stays up after a crash
-run-tests:
+run-tests: $(DISK_IMG)
 	$(MAKE) BUILD_DIR=build-test iso RUN_TESTS=1
-	qemu-system-x86_64 -cdrom build-test/kernel.iso -no-reboot -no-shutdown
+	qemu-system-x86_64 -cdrom build-test/kernel.iso $(QEMU_DISK) -no-reboot -no-shutdown
 
 # Same build, headless, writes a CPU exception log and prints the first entries
-debug-tests:
+debug-tests: $(DISK_IMG)
 	$(MAKE) BUILD_DIR=build-test iso RUN_TESTS=1
-	-timeout 20s qemu-system-x86_64 -cdrom build-test/kernel.iso -display none -no-reboot \
+	-timeout 20s qemu-system-x86_64 -cdrom build-test/kernel.iso $(QEMU_DISK) -display none -no-reboot \
 		-no-shutdown -d int,cpu_reset -D build-test/qemu.log
 	@tail -40 build-test/qemu.log
 
