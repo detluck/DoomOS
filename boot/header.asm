@@ -16,6 +16,15 @@ header_start:
     ; Checksum
     dd 0x100000000 - (0xe85250d6 + 0 + (header_end - header_start))
 
+    ; Framebuffer header tag
+    dw 5                            ; type
+    dw 0                            ; flags: 0 = required
+    dd 20                           ; size
+    dd 640                          ; width
+    dd 400                          ; height
+    dd 32                           ; depth
+    align 8, db 0                   ; end tag must be 8-byte aligned
+
     ; End tag
     dw 0
     dw 0

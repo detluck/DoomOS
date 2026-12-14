@@ -161,6 +161,12 @@ void vmm_init(void)
         panic("VMM: kernel map failed");
     }
 
+    const struct multiboot_tag_framebuffer *fb = multiboot_get_framebuffer();
+    if (fb && !vmm_map_range(kernel_pml4, DIRECT_MAP_OFFSET + fb->addr, fb->addr,
+                             (size_t) fb->pitch * fb->height, VMM_FLAG_WRITABLE)) {
+        panic("VMM: framebuffer map failed");
+    }
+
     // Pass the RAW PHYSICAL address to CR3
     vmm_switch_pml4(pml4_phys);
     boot_map_active = false;

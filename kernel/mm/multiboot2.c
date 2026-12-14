@@ -7,6 +7,7 @@
 static phys_addr_t mb2_phys = 0;
 static u64 mb2_size = 0;
 static const struct multiboot_tag_mmap *mmap_tag = NULL;
+static const struct multiboot_tag_framebuffer *fb_tag = NULL;
 
 bool multiboot_init(u64 magic, u64 info_adr)
 {
@@ -52,6 +53,12 @@ bool multiboot_init(u64 magic, u64 info_adr)
             }
             mmap_tag = m;
         }
+        if (tag->type == MULTIBOOT_TAG_TYPE_FRAMEBUFFER && tag->size >= 30) {
+            const struct multiboot_tag_framebuffer *f = (const void *) tag;
+            if (f->fb_type == 1 && f->bpp == 32 && f->width >= 640 && f->height >= 400) {
+                fb_tag = f;
+            }
+        }
         if (tag->type == MULTIBOOT_TAG_TYPE_END) {
             break;
         }
@@ -96,6 +103,11 @@ u64 multiboot_get_max_phys(void)
 const struct multiboot_tag_mmap *get_multiboot_mmap(void)
 {
     return mmap_tag;
+}
+
+const struct multiboot_tag_framebuffer *multiboot_get_framebuffer(void)
+{
+    return fb_tag;
 }
 
 void print_multiboot_mmap(void)

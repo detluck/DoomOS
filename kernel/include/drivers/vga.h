@@ -5,7 +5,6 @@
 
 #define VGA_WIDTH 80
 #define VGA_HEIGHT 25
-#define VGA_MEMORY ((volatile uint16_t *) 0xFFFF8000000B8000ULL)
 
 // https://en.wikipedia.org/wiki/VGA_text_mode
 enum vga_color {
@@ -28,6 +27,7 @@ enum vga_color {
 };
 
 void vga_init(void);
+void vga_fb_init(uint64_t addr, uint32_t fb_pitch);
 
 void vga_putchar(char c);
 void vga_write(const char *str);
@@ -35,7 +35,6 @@ void vga_write_hex(uint64_t value);
 
 void vga_clear(void);
 void vga_set_color(uint8_t fg, uint8_t bg);
-void vga_enable_cursor(uint8_t start_scanline, uint8_t end_scanline);
 
 void vga_set_cursor_pos(size_t row, size_t col);
 void vga_get_cursor_pos(size_t *row, size_t *col);
